@@ -8,6 +8,7 @@ English  ·  Spanish  ·  Portuguese  ·  Italian  ·  French  ·  Korean
 
 Each card is washed in its own light color. Titles are translated across
 all six languages.
+Six flags beside the title give the column order.
 
 Two sheets, each 72 × 42 in:
 
@@ -21,7 +22,7 @@ Two sheets, each 72 × 42 in:
 |---|---|---|---|---|
 | Restaurant | Department Store | Airport | Family | Hotel |
 | Birthday | Grocery | Bank | Train | Body |
-| Health | Car | Computers | Clothes | Weather |
+| Health | Car | Phones and computers | Clothes | Weather |
 
 ## Setup
 

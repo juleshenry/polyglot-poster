@@ -19,15 +19,6 @@ LANG_LABELS = {
     "ko": "Korean",
 }
 
-LANG_NATIVE = {
-    "en": "English",
-    "es": "Español",
-    "pt": "Português",
-    "it": "Italiano",
-    "fr": "Français",
-    "ko": "한국어",
-}
-
 
 def _cat(
     *,
@@ -536,12 +527,12 @@ CATEGORIES: list[dict] = [
         color="#2C62B8",
         source="IMG_1504 · p. 172",
         titles=_t(
-            "Computers",
-            "Informática",
-            "Informática",
-            "Informatica",
-            "L'informatique",
-            "컴퓨터",
+            "Phones and computers",
+            "Celulares y computadoras",
+            "Celulares e computadores",
+            "Cellulari e computer",
+            "Téléphones et ordinateurs",
+            "휴대폰과 컴퓨터",
         ),
         vocab=VOCAB["computers"],
         phrases=[

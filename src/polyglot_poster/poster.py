@@ -17,15 +17,15 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
+from polyglot_poster.flags import draw_flag
 from polyglot_poster.fonts import ensure_fonts
-from polyglot_poster.lexicon import CATEGORIES, LANGS, LANG_NATIVE, validate
+from polyglot_poster.lexicon import CATEGORIES, LANGS, validate
 
 PAGE_W = 72 * inch
 PAGE_H = 42 * inch
 
 PAPER = HexColor("#F7F4EE")
 INK = HexColor("#1A1A1A")
-MUTED = HexColor("#5C574E")
 TITLE_SUB = Color(1, 1, 1, alpha=0.72)
 
 # Card title bar: (height, English size, translations size). Phrases are set
@@ -110,43 +110,35 @@ def _largest_fit(
     return styles
 
 
-def _draw_tracked_centered(
-    c: canvas.Canvas, text: str, cx: float, y: float, font: str, size: float, tracking: float
+def _draw_tracked(
+    c: canvas.Canvas, text: str, x: float, y: float, font: str, size: float, tracking: float
 ) -> None:
-    widths = [c.stringWidth(ch, font, size) for ch in text]
-    total = sum(widths) + tracking * max(len(text) - 1, 0)
-    x = cx - total / 2
     c.setFont(font, size)
-    for ch, w in zip(text, widths):
+    for ch in text:
         c.drawString(x, y, ch)
-        x += w + tracking
+        x += c.stringWidth(ch, font, size) + tracking
 
 
-def _draw_header(c: canvas.Canvas, kicker: str) -> float:
-    top = PAGE_H - 0.34 * inch
-    cx = PAGE_W / 2
+def _tracked_width(c: canvas.Canvas, text: str, font: str, size: float, tracking: float) -> float:
+    return sum(c.stringWidth(ch, font, size) for ch in text) + tracking * max(len(text) - 1, 0)
+
+
+def _draw_header(c: canvas.Canvas) -> float:
+    """POLYGLOT POSTER, then one flag per column in column order: the sheet's only key."""
+    title, size, tracking = "POLYGLOT POSTER", 40, 4.0
+    baseline = PAGE_H - 0.34 * inch - 34
+    # Flags stand on the baseline and reach the top of the capitals.
+    flag_h = pdfmetrics.getFont("NSB").face.capHeight / 1000 * size
+    flag_gap = 0.28 * flag_h
+    title_w = _tracked_width(c, title, "NSB", size, tracking)
+    flags_w = len(LANGS) * 1.5 * flag_h + (len(LANGS) - 1) * flag_gap
+    x = (PAGE_W - title_w - 0.9 * flag_h - flags_w) / 2
     c.setFillColor(INK)
-    _draw_tracked_centered(c, "POLYGLOT POSTER", cx, top - 34, "NSB", 40, 4.0)
-    c.setFillColor(MUTED)
-    _draw_tracked_centered(c, kicker, cx, top - 54, "NSB", 12, 5.6)
-    # The only key to column order on the sheet, so it reads as ink, not as a caption.
-    ribbon_size = 13
-    sep = "   ·   "
-    pieces = []
-    for i, lang in enumerate(LANGS):
-        if i:
-            pieces.append(("NS", sep))
-        font = "KR" if lang == "ko" else "NS"
-        pieces.append((font, LANG_NATIVE[lang]))
-    ribbon_w = sum(c.stringWidth(text, font, ribbon_size) for font, text in pieces)
-    x = cx - ribbon_w / 2
-    y_ribbon = top - 77
-    c.setFillColor(INK)
-    for font, text in pieces:
-        c.setFont(font, ribbon_size)
-        c.drawString(x, y_ribbon, text)
-        x += c.stringWidth(text, font, ribbon_size)
-    return y_ribbon - 0.18 * inch
+    _draw_tracked(c, title, x, baseline, "NSB", size, tracking)
+    x += title_w + 0.9 * flag_h
+    for lang in LANGS:
+        x += draw_flag(c, lang, x, baseline, flag_h) + flag_gap
+    return baseline - 0.24 * inch
 
 
 def _darken(hex_color: str, amount: float = 0.38) -> Color:
@@ -354,7 +346,7 @@ def _cells(cols: int, rows: int, grid_top: float) -> list[tuple[float, float, fl
     ]
 
 
-def _render(path: Path, draw_fn, kicker: str, cols: int, rows: int) -> Path:
+def _render(path: Path, draw_fn, sheet: str, cols: int, rows: int) -> Path:
     validate()
     _register_fonts()
     path = Path(path)
@@ -362,12 +354,12 @@ def _render(path: Path, draw_fn, kicker: str, cols: int, rows: int) -> Path:
     # invariant: the same lexicon always writes the same bytes, so the
     # checked-in PDFs only change when the poster does.
     c = canvas.Canvas(str(path), pagesize=(PAGE_W, PAGE_H), invariant=1)
-    c.setTitle(f"Polyglot Poster — {kicker.lower()} — EN / ES / PT / IT / FR / KO")
+    c.setTitle(f"Polyglot Poster — {sheet} — EN / ES / PT / IT / FR / KO")
     c.setAuthor("polyglot-poster")
     c.setFillColor(PAPER)
     c.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
 
-    grid_top = _draw_header(c, kicker)
+    grid_top = _draw_header(c)
     for (x, y, w, h), cat in zip(_cells(cols, rows, grid_top), CATEGORIES):
         draw_fn(c, x, y, w, h, cat)
     c.save()
@@ -375,8 +367,8 @@ def _render(path: Path, draw_fn, kicker: str, cols: int, rows: int) -> Path:
 
 
 def render(path: Path) -> Path:
-    return _render(path, _draw_card, "WORDS", cols=5, rows=3)
+    return _render(path, _draw_card, "words", cols=5, rows=3)
 
 
 def render_phrases(path: Path) -> Path:
-    return _render(path, _draw_phrase_card, "PHRASES", cols=3, rows=5)
+    return _render(path, _draw_phrase_card, "phrases", cols=3, rows=5)

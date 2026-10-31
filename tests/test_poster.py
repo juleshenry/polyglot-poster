@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(
 def grid_top():
     poster._register_fonts()
     c = canvas.Canvas(io.BytesIO(), pagesize=(poster.PAGE_W, poster.PAGE_H))
-    return poster._draw_header(c, "WORDS")
+    return poster._draw_header(c)
 
 
 def test_every_character_has_a_glyph(grid_top):
