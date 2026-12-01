@@ -33,33 +33,43 @@ NIGHT = HexColor("#12141B")  # the words sheet: cards read as lit tiles on it
 INK = HexColor("#1A1A1A")
 TITLE_SUB = Color(1, 1, 1, alpha=0.72)
 
-# The words sheet's colour for each situation, as OKLCH (lightness, chroma, hue).
-# The sheet is a checkerboard: a deep tile with a white title, then a bright
-# tile with an ink title, so no card touches one of its own kind. Hues are
-# dealt so that cards within reach of each other (side by side, corner to
-# corner, or facing across a third card) sit at least 40 degrees apart on the
-# wheel, and most sit twice that.
+# The words sheet's fifteen tile colours, in rainbow order, as OKLCH
+# (lightness, chroma, hue). Each is about as vivid as print allows at a
+# lightness where an ink title still reads, so every title is lettered in ink.
+# Warm hues sit 20 degrees apart and cool ones up to 36, so the sheet leans
+# sunny and has a single violet; no greys.
+WORDS_SPECTRUM = [
+    (0.70, 0.21, 352),  # hot pink
+    (0.66, 0.22, 12),  # strawberry
+    (0.68, 0.21, 32),  # tomato
+    (0.74, 0.19, 52),  # orange
+    (0.80, 0.17, 72),  # tangerine
+    (0.86, 0.17, 92),  # marigold
+    (0.91, 0.19, 112),  # lemon
+    (0.86, 0.22, 134),  # lime
+    (0.80, 0.20, 156),  # green
+    (0.83, 0.15, 180),  # jade
+    (0.83, 0.13, 206),  # aqua
+    (0.76, 0.13, 234),  # sky
+    (0.66, 0.17, 262),  # blue
+    (0.67, 0.18, 294),  # violet
+    (0.70, 0.22, 330),  # magenta
+]
+# Where a card's colour sits in the spectrum, from its place on the 5 x 3 grid:
+# a card is 3 steps on from the card to its left and 5 from the card above.
+# So every row runs round the rainbow the same way (the top one tomato,
+# marigold, green, sky, magenta), and cards within reach of each other (side
+# by side, corner to corner, or facing across a third card) are never next to
+# each other in the spectrum.
+WORDS_SPECTRUM_START, WORDS_SPECTRUM_RIGHT, WORDS_SPECTRUM_DOWN = 2, 3, 5
 WORDS_TONE = {
-    "restaurant": (0.59, 0.23, 34),  # deep: vermilion
-    "store": (0.76, 0.17, 348),  # bright: pink
-    "airport": (0.56, 0.14, 232),  # cerulean
-    "family": (0.84, 0.17, 160),  # mint
-    "hotel": (0.52, 0.26, 310),  # purple
-    "birthday": (0.82, 0.14, 212),  # bright: cyan
-    "grocery": (0.54, 0.19, 146),  # green
-    "bank": (0.88, 0.18, 101),  # yellow
-    "train": (0.42, 0.03, 260),  # slate
-    "body": (0.75, 0.16, 22),  # coral
-    "health": (0.46, 0.26, 270),  # deep: indigo
-    "car": (0.79, 0.17, 58),  # orange
-    "computers": (0.56, 0.23, 355),  # raspberry
-    "clothes": (0.76, 0.15, 295),  # lavender
-    "weather": (0.55, 0.12, 183),  # teal
+    cat["id"]: WORDS_SPECTRUM[
+        (WORDS_SPECTRUM_START + WORDS_SPECTRUM_RIGHT * (i % 5) + WORDS_SPECTRUM_DOWN * (i // 5))
+        % len(WORDS_SPECTRUM)
+    ]
+    for i, cat in enumerate(CATEGORIES)
 }
-# A title turns from white to ink when its tile is lighter than this (WCAG luminance).
-WORDS_BRIGHT = 0.27
-# The two emoji that stand either side of each English title (files in ./emoji),
-# picked to show against their tile.
+# The two emoji that stand either side of each English title (files in ./emoji).
 WORDS_EMOJI = {
     "restaurant": ("fork_and_knife_with_plate", "wine_glass"),
     "store": ("shopping_bags", "department_store"),
@@ -82,6 +92,10 @@ WORDS_RADIUS = 12
 # Card title bar: (height, English size, translations size). Phrases are set
 # far larger than words, so their titles scale up to stay above the body.
 WORDS_TITLE = (1.08 * inch, 38.0, 14.0)
+# How far the words sheet keeps its title and cards from the sheet's edge. It
+# prints at 36 x 21 in (this sheet at 50%) behind a frame whose lip hides about
+# 1/4 in, so 1 in here prints as 1/2 in: 1/4 in under the lip, 1/4 in showing.
+WORDS_EDGE = 1.0 * inch
 PHRASES_TITLE = (0.90 * inch, 30.0, 14.0)
 
 # Type sizes to try, largest first. The first one where nothing spills wins.
@@ -249,32 +263,57 @@ def _draw_header(
     drop: float = 0.34 * inch + 34,
     gap: float = 0.24 * inch,
     title: str = "POLYGLOT POSTER",
+    flags_around: bool = False,
 ) -> float:
-    """The poster's name, then one flag per column in column order: the sheet's only key.
+    """The poster's name and one flag per column in column order: the sheet's only key.
 
+    The flags follow the name, or with `flags_around` the name sits centred on
+    the sheet with half the flags before it and half after, still in column order.
     The baseline sits `drop` below the sheet's top edge; the cards start `gap` under it.
     """
     baseline = PAGE_H - drop
     # Flags stand on the baseline and reach the top of the capitals.
     flag_h = pdfmetrics.getFont(font).face.capHeight / 1000 * size
     flag_gap = 0.28 * flag_h
+    title_gap = 0.9 * flag_h
     title_w = _tracked_width(c, title, font, size, tracking)
-    flags_w = len(LANGS) * 1.5 * flag_h + (len(LANGS) - 1) * flag_gap
-    x = (PAGE_W - title_w - 0.9 * flag_h - flags_w) / 2
+
+    def flags_width(langs) -> float:
+        return len(langs) * 1.5 * flag_h + (len(langs) - 1) * flag_gap
+
+    def draw_flags(langs, x: float) -> None:
+        for lang in langs:
+            x += draw_flag(c, lang, x, baseline, flag_h) + flag_gap
+
     c.setFillColor(color)
-    _draw_tracked(c, title, x, baseline, font, size, tracking)
-    x += title_w + 0.9 * flag_h
-    for lang in LANGS:
-        x += draw_flag(c, lang, x, baseline, flag_h) + flag_gap
+    if flags_around:
+        before, after = LANGS[: len(LANGS) // 2], LANGS[len(LANGS) // 2 :]
+        x = (PAGE_W - title_w) / 2
+        _draw_tracked(c, title, x, baseline, font, size, tracking)
+        draw_flags(before, x - title_gap - flags_width(before))
+        draw_flags(after, x + title_w + title_gap)
+    else:
+        x = (PAGE_W - title_w - title_gap - flags_width(LANGS)) / 2
+        _draw_tracked(c, title, x, baseline, font, size, tracking)
+        draw_flags(LANGS, x + title_w + title_gap)
     return baseline - gap
 
 
 def _draw_words_header(c: canvas.Canvas) -> float:
-    """The same header at wall size: white display lowercase on the dark sheet."""
+    """The same header at wall size: white display lowercase on the dark sheet,
+    centred, with three flags either side."""
     size = 108
     cap_h = pdfmetrics.getFont("BG").face.capHeight / 1000 * size
     return _draw_header(
-        c, "BG", size, 0.5, white, 0.42 * inch + cap_h, 0.40 * inch, "polyglot poster"
+        c,
+        "BG",
+        size,
+        0.5,
+        white,
+        WORDS_EDGE + cap_h,
+        0.40 * inch,
+        "polyglot poster",
+        flags_around=True,
     )
 
 
@@ -369,8 +408,9 @@ def _draw_title_banner(c, x, y, w, h, cat, title: tuple[float, float, float], ba
         # Centred on the middle of the lowercase letters, like emoji typed in the line.
         reach = c.stringWidth(en, bar.font, en_size) / 2 + emoji_gap
         emoji_y = en_base + 0.33 * en_size - emoji_size / 2
-        draw_emoji(c, bar.emoji[0], x + w / 2 - reach - emoji_size, emoji_y, emoji_size)
-        draw_emoji(c, bar.emoji[1], x + w / 2 + reach, emoji_y, emoji_size)
+        # White die-cut edges, so an emoji never melts into a tile its own colour.
+        draw_emoji(c, bar.emoji[0], x + w / 2 - reach - emoji_size, emoji_y, emoji_size, white)
+        draw_emoji(c, bar.emoji[1], x + w / 2 + reach, emoji_y, emoji_size, white)
 
     c.setFillColor(bar.sub_ink)
     tx = x + (w - total) / 2
@@ -500,11 +540,10 @@ def _vocab_size(rows: list[dict[str, str]], f: dict) -> float:
 
 
 def _words_bar(cat: dict) -> Bar:
-    """A words card's title bar: its tone, lettered white on a deep tile and ink on a bright one."""
+    """A words card's title bar: its tone, lettered in ink."""
     tone = _oklch(*WORDS_TONE[cat["id"]])
-    ink = INK if _luminance(tone) > WORDS_BRIGHT else white
     return Bar(
-        tone, ink, ink, "BG", "FTB", "KRM", WORDS_RADIUS, lower=True, emoji=WORDS_EMOJI[cat["id"]]
+        tone, INK, INK, "BG", "FTB", "KRM", WORDS_RADIUS, lower=True, emoji=WORDS_EMOJI[cat["id"]]
     )
 
 
@@ -598,10 +637,15 @@ def _draw_phrase_card(c: canvas.Canvas, x: float, y: float, w: float, h: float, 
         c.line(rx, f["bot"], rx, f["top"])
 
 
-def _cells(cols: int, rows: int, grid_top: float) -> list[tuple[float, float, float, float]]:
-    """(x, y, w, h) of every card, reading order."""
-    margin = 0.42 * inch
-    grid_bot = 0.30 * inch
+def _cells(
+    cols: int,
+    rows: int,
+    grid_top: float,
+    margin: float = 0.42 * inch,
+    grid_bot: float = 0.30 * inch,
+) -> list[tuple[float, float, float, float]]:
+    """(x, y, w, h) of every card, reading order, `margin` in from the sides and
+    `grid_bot` up from the bottom edge."""
     gutter = 0.14 * inch
     cell_w = (PAGE_W - 2 * margin - (cols - 1) * gutter) / cols
     cell_h = (grid_top - grid_bot - (rows - 1) * gutter) / rows
@@ -626,6 +670,7 @@ def _render(
     header=_draw_header,
     base_font: str | None = None,
     bleed: float = 0,
+    edge: tuple[float, float] = (0.42 * inch, 0.30 * inch),
 ) -> Path:
     validate()
     _register_fonts()
@@ -658,7 +703,7 @@ def _render(
         c.translate(bleed, bleed)
 
     grid_top = header(c)
-    for (x, y, w, h), cat in zip(_cells(cols, rows, grid_top), CATEGORIES):
+    for (x, y, w, h), cat in zip(_cells(cols, rows, grid_top, *edge), CATEGORIES):
         draw_fn(c, x, y, w, h, cat)
     c.save()
     return path
@@ -676,6 +721,7 @@ def render(path: Path, bleed: float = 0) -> Path:
         header=_draw_words_header,
         base_font="FT",
         bleed=bleed,
+        edge=(WORDS_EDGE, WORDS_EDGE),
     )
 
 

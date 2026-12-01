@@ -70,34 +70,60 @@ def layers(name: str) -> tuple[Layer, ...]:
     return tuple(out)
 
 
-def draw_emoji(c: canvas.Canvas, name: str, x: float, y: float, size: float) -> None:
-    """The emoji in a `size` square with its bottom-left at (x, y)."""
+def draw_emoji(
+    c: canvas.Canvas,
+    name: str,
+    x: float,
+    y: float,
+    size: float,
+    sticker: Color | None = None,
+    sticker_edge: float = 3.2,
+) -> None:
+    """The emoji in a `size` square with its bottom-left at (x, y).
+
+    With `sticker`, it is first laid on a die-cut backing of that colour,
+    `sticker_edge` drawing units wide (the square is 32), so it stands out on
+    any tile, even one its own colour.
+    """
     drawing = layers(name)  # read first: a bad file must not leave the canvas half-transformed
     c.saveState()
     # SVG counts y downward from the top-left corner.
     c.translate(x, y + size)
     c.scale(size / BOX, -size / BOX)
-    for color, even_odd, steps in drawing:
-        path = c.beginPath()
-        px = py = start_x = start_y = 0.0
-        for cmd, nums in steps:
-            if cmd == "M":
-                px, py = start_x, start_y = nums
-                path.moveTo(px, py)
-            elif cmd == "C":
-                path.curveTo(*nums)
-                px, py = nums[4:]
-            elif cmd == "Z":
-                path.close()
-                px, py = start_x, start_y
-            else:
-                if cmd == "L":
-                    px, py = nums
-                elif cmd == "H":
-                    px = nums[0]
-                else:
-                    py = nums[0]
-                path.lineTo(px, py)
+    paths = [(color, even_odd, _path(c, steps)) for color, even_odd, steps in drawing]
+    if sticker is not None:
+        c.setFillColor(sticker)
+        c.setStrokeColor(sticker)
+        c.setLineWidth(sticker_edge)
+        c.setLineJoin(1)  # round, so the backing has no spikes at sharp corners
+        for _, _, path in paths:
+            c.drawPath(path, fill=1, stroke=1)
+    for color, even_odd, path in paths:
         c.setFillColor(color)
         c.drawPath(path, fill=1, stroke=0, fillMode=FILL_EVEN_ODD if even_odd else FILL_NON_ZERO)
     c.restoreState()
+
+
+def _path(c: canvas.Canvas, steps):
+    """One layer's outline as a canvas path, in drawing units."""
+    path = c.beginPath()
+    px = py = start_x = start_y = 0.0
+    for cmd, nums in steps:
+        if cmd == "M":
+            px, py = start_x, start_y = nums
+            path.moveTo(px, py)
+        elif cmd == "C":
+            path.curveTo(*nums)
+            px, py = nums[4:]
+        elif cmd == "Z":
+            path.close()
+            px, py = start_x, start_y
+        else:
+            if cmd == "L":
+                px, py = nums
+            elif cmd == "H":
+                px = nums[0]
+            else:
+                py = nums[0]
+            path.lineTo(px, py)
+    return path

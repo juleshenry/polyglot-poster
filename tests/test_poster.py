@@ -58,17 +58,24 @@ def _hue_gap(a, b):
     return min(gap, 360 - gap)
 
 
-def test_title_lettering_alternates_like_a_checkerboard():
+def test_every_title_is_lettered_in_ink_that_reads():
     assert set(poster.WORDS_TONE) == {cat["id"] for cat in CATEGORIES}
     ink = poster._luminance(poster.INK)
-    for i, cat in enumerate(CATEGORIES):
+    for cat in CATEGORIES:
         bar = poster._words_bar(cat)
-        row, col = divmod(i, 5)
-        # Deep tile, white title; bright tile, ink title; never two of a kind side by side.
-        assert (bar.ink is poster.white) == ((row + col) % 2 == 0), cat["id"]
-        lum = poster._luminance(bar.fill)
-        contrast = 1.05 / (lum + 0.05) if bar.ink is poster.white else (lum + 0.05) / (ink + 0.05)
+        assert bar.ink is poster.INK and bar.sub_ink is poster.INK, cat["id"]
+        contrast = (poster._luminance(bar.fill) + 0.05) / (ink + 0.05)
         assert contrast >= 4.5, (cat["id"], bar.fill.hexval(), round(contrast, 2))
+
+
+def test_every_tile_is_its_own_vivid_colour():
+    tones = list(poster.WORDS_TONE.values())
+    assert len(set(tones)) == len(tones) == len(poster.WORDS_SPECTRUM)
+    hues = [hue for _, _, hue in poster.WORDS_SPECTRUM]
+    # Once round the wheel, in order.
+    assert sum((b - a) % 360 for a, b in zip(hues, hues[1:] + hues[:1])) == 360
+    for lightness, chroma, hue in tones:
+        assert chroma >= 0.12, (hue, chroma)  # nothing greyed out
 
 
 def test_no_card_is_coloured_like_a_card_near_it():
@@ -89,6 +96,7 @@ def test_every_title_emoji_can_be_drawn():
     for name in names:
         assert emoji.layers(name), name
         emoji.draw_emoji(c, name, 0, 0, 36)
+        emoji.draw_emoji(c, name, 0, 0, 36, sticker=poster.white)
 
 
 def test_an_emoji_that_cannot_be_drawn_is_an_error(tmp_path, monkeypatch):
@@ -103,7 +111,8 @@ def test_an_emoji_that_cannot_be_drawn_is_an_error(tmp_path, monkeypatch):
 
 def _vocab_cells(words_top):
     """(card id, lang, word, its lines, its squeeze, the card's frame and type size)."""
-    for cell, cat in zip(poster._cells(5, 3, words_top), CATEGORIES):
+    edge = poster.WORDS_EDGE
+    for cell, cat in zip(poster._cells(5, 3, words_top, edge, edge), CATEGORIES):
         f = poster._vocab_frame(*cell, len(cat["vocab"]))
         size = poster._vocab_size(cat["vocab"], f)
         for row in cat["vocab"]:

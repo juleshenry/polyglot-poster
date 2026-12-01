@@ -7,7 +7,8 @@ English  ·  Spanish  ·  Portuguese  ·  Italian  ·  French  ·  Korean
 ```
 
 Titles are translated across all six languages.
-Six flags beside the title give the column order.
+Six flags beside the title give the column order, read left to right (on the
+words sheet, three before the centred title and three after).
 
 The vocabulary sheet is a checkerboard of colour on a near-black sheet: a
 deep tile with a white title, then a bright tile with an ink title, each
@@ -62,20 +63,26 @@ python -m polyglot_poster ocr "/path/to/photos" -o data/ocr
 
 ## Printing
 
-The words sheet is 72 × 42 in, all vector, with every font embedded. Its
-background runs to the edge, so a shop that trims needs bleed:
+The words sheet is 72 × 42 in, all vector, with every font embedded. It is
+printed at 50%, 36 × 21 in, and framed. At that size the words print at
+5.25 pt.
+
+Its title and cards stay 1 in from the edge, which prints as ½ in: about ¼ in
+hides under a frame's lip and ¼ in of dark border still shows. The background
+runs to the edge, so a shop that trims needs bleed:
 
 ```bash
-python -m polyglot_poster poster --bleed 0.125 -o output/polyglot-poster-bleed.pdf
+python -m polyglot_poster poster --bleed 0.5 -o output/polyglot-poster-bleed.pdf
 ```
 
-That carries the dark paper 0.125 in past each edge and marks the 72 × 42 in
-trim in the PDF's TrimBox.
+That carries the dark paper 0.5 in past each edge, ¼ in once printed at 50%,
+and marks the sheet in the PDF's TrimBox. Print it at 50% and trim to
+36 × 21 in.
 
 The colours are RGB. A wide-gamut large-format inkjet prints them close to the
-screen; a press that converts to plain CMYK dulls six of them (hotel, health,
-family, clothes, store, birthday). Ask for RGB printing without conversion,
-and a test strip first.
+screen; a press that converts to plain CMYK dulls eight of them (hotel, bank,
+birthday, airport, health, weather, car, grocery). Ask for RGB printing
+without conversion, and a test strip first.
 
 ## Tests
 
