@@ -617,7 +617,15 @@ def _cells(cols: int, rows: int, grid_top: float) -> list[tuple[float, float, fl
 
 
 def _render(
-    path: Path, draw_fn, sheet: str, cols: int, rows: int, paper=PAPER, header=_draw_header
+    path: Path,
+    draw_fn,
+    sheet: str,
+    cols: int,
+    rows: int,
+    paper=PAPER,
+    header=_draw_header,
+    base_font: str | None = None,
+    bleed: float = 0,
 ) -> Path:
     validate()
     _register_fonts()
@@ -625,11 +633,29 @@ def _render(
     path.parent.mkdir(parents=True, exist_ok=True)
     # invariant: the same lexicon always writes the same bytes, so the
     # checked-in PDFs only change when the poster does.
-    c = canvas.Canvas(str(path), pagesize=(PAGE_W, PAGE_H), invariant=1)
+    # base_font: the font the canvas starts in. Left as None, ReportLab names
+    # Helvetica, which it never embeds, and print preflight flags the sheet.
+    # bleed: paper colour carried this far past each edge, for a print shop
+    # that trims. The TrimBox marks the 72 x 42 in sheet inside it.
+    boxes = {}
+    if bleed:
+        boxes = {
+            "trimBox": (bleed, bleed, bleed + PAGE_W, bleed + PAGE_H),
+            "bleedBox": (0, 0, PAGE_W + 2 * bleed, PAGE_H + 2 * bleed),
+        }
+    c = canvas.Canvas(
+        str(path),
+        pagesize=(PAGE_W + 2 * bleed, PAGE_H + 2 * bleed),
+        invariant=1,
+        initialFontName=base_font,
+        **boxes,
+    )
     c.setTitle(f"Polyglot Poster — {sheet} — EN / ES / PT / IT / FR / KO")
     c.setAuthor("polyglot-poster")
     c.setFillColor(paper)
-    c.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
+    c.rect(0, 0, PAGE_W + 2 * bleed, PAGE_H + 2 * bleed, fill=1, stroke=0)
+    if bleed:
+        c.translate(bleed, bleed)
 
     grid_top = header(c)
     for (x, y, w, h), cat in zip(_cells(cols, rows, grid_top), CATEGORIES):
@@ -638,9 +664,18 @@ def _render(
     return path
 
 
-def render(path: Path) -> Path:
+def render(path: Path, bleed: float = 0) -> Path:
+    """The words sheet. `bleed`, in points, extends the dark paper past the trim."""
     return _render(
-        path, _draw_card, "words", cols=5, rows=3, paper=NIGHT, header=_draw_words_header
+        path,
+        _draw_card,
+        "words",
+        cols=5,
+        rows=3,
+        paper=NIGHT,
+        header=_draw_words_header,
+        base_font="FT",
+        bleed=bleed,
     )
 
 

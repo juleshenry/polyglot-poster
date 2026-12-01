@@ -11,7 +11,7 @@ def _cmd_poster(args: argparse.Namespace) -> int:
     from polyglot_poster.poster import render, render_phrases
 
     out = Path(args.output)
-    render(out)
+    render(out, bleed=args.bleed * 72)
     print(f"wrote {out}")
     if args.phrases:
         phrases_out = Path(args.phrases)
@@ -60,6 +60,14 @@ def main(argv: list[str] | None = None) -> int:
         "--phrases",
         default="output/polyglot-poster-phrases.pdf",
         help="also write the companion phrases sheet (default: output/polyglot-poster-phrases.pdf)",
+    )
+    p_poster.add_argument(
+        "--bleed",
+        type=float,
+        default=0.0,
+        metavar="INCHES",
+        help="extend the words sheet's dark paper this far past each edge for trimming "
+        "(print shops usually ask for 0.125); the trim size stays 72 x 42 in",
     )
     p_poster.set_defaults(func=_cmd_poster)
 

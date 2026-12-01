@@ -60,6 +60,23 @@ python -m polyglot_poster poster -o output/polyglot-poster.pdf \
 python -m polyglot_poster ocr "/path/to/photos" -o data/ocr
 ```
 
+## Printing
+
+The words sheet is 72 × 42 in, all vector, with every font embedded. Its
+background runs to the edge, so a shop that trims needs bleed:
+
+```bash
+python -m polyglot_poster poster --bleed 0.125 -o output/polyglot-poster-bleed.pdf
+```
+
+That carries the dark paper 0.125 in past each edge and marks the 72 × 42 in
+trim in the PDF's TrimBox.
+
+The colours are RGB. A wide-gamut large-format inkjet prints them close to the
+screen; a press that converts to plain CMYK dulls six of them (hotel, health,
+family, clothes, store, birthday). Ask for RGB printing without conversion,
+and a test strip first.
+
 ## Tests
 
 ```bash

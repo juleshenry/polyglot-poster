@@ -155,6 +155,20 @@ def test_french_punctuation_stays_with_its_word():
     assert poster._esc("pedir / preguntar") == "pedir / preguntar"
 
 
+def test_the_words_sheet_embeds_every_font_it_names(tmp_path):
+    pdf = poster.render(tmp_path / "words.pdf").read_bytes()
+    # ReportLab names Helvetica unless told otherwise, and never embeds it.
+    assert b"/BaseFont /Helvetica" not in pdf
+    assert pdf.count(b"/FontFile2") == pdf.count(b"/BaseFont /")
+
+
+def test_bleed_grows_the_paper_and_marks_the_trim(tmp_path):
+    pdf = poster.render(tmp_path / "bleed.pdf", bleed=9).read_bytes()
+    w, h = poster.PAGE_W, poster.PAGE_H
+    assert f"/MediaBox [ 0 0 {w + 18:g} {h + 18:g} ]".encode() in pdf
+    assert f"/TrimBox [ 9 9 {w + 9:g} {h + 9:g} ]".encode() in pdf
+
+
 @pytest.mark.parametrize("render", [poster.render, poster.render_phrases])
 def test_same_lexicon_writes_the_same_bytes(tmp_path, render):
     first = render(tmp_path / "a.pdf").read_bytes()
