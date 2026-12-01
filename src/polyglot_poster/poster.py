@@ -1,13 +1,16 @@
-"""Six equal language columns, one tint per situation.
+"""Six language columns, one colour per situation.
 
-Words sheet: 3 rows of 5 cards. Phrases sheet: 5 rows of 3.
+Words sheet: 3 rows of 5 cards, bright tiles on a dark sheet.
+Phrases sheet: 5 rows of 3, tinted cards on paper.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 from reportlab.lib.colors import Color, HexColor, white
 from reportlab.lib.styles import ParagraphStyle
@@ -17,6 +20,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
+from polyglot_poster.emoji import draw_emoji
 from polyglot_poster.flags import draw_flag
 from polyglot_poster.fonts import ensure_fonts
 from polyglot_poster.lexicon import CATEGORIES, LANGS, validate
@@ -25,25 +29,94 @@ PAGE_W = 72 * inch
 PAGE_H = 42 * inch
 
 PAPER = HexColor("#F7F4EE")
+NIGHT = HexColor("#12141B")  # the words sheet: cards read as lit tiles on it
 INK = HexColor("#1A1A1A")
 TITLE_SUB = Color(1, 1, 1, alpha=0.72)
 
+# The words sheet's colour for each situation, as OKLCH (lightness, chroma, hue).
+# The sheet is a checkerboard: a deep tile with a white title, then a bright
+# tile with an ink title, so no card touches one of its own kind. Hues are
+# dealt so that cards within reach of each other (side by side, corner to
+# corner, or facing across a third card) sit at least 40 degrees apart on the
+# wheel, and most sit twice that.
+WORDS_TONE = {
+    "restaurant": (0.59, 0.23, 34),  # deep: vermilion
+    "store": (0.76, 0.17, 348),  # bright: pink
+    "airport": (0.56, 0.14, 232),  # cerulean
+    "family": (0.84, 0.17, 160),  # mint
+    "hotel": (0.52, 0.26, 310),  # purple
+    "birthday": (0.82, 0.14, 212),  # bright: cyan
+    "grocery": (0.54, 0.19, 146),  # green
+    "bank": (0.88, 0.18, 101),  # yellow
+    "train": (0.42, 0.03, 260),  # slate
+    "body": (0.75, 0.16, 22),  # coral
+    "health": (0.46, 0.26, 270),  # deep: indigo
+    "car": (0.79, 0.17, 58),  # orange
+    "computers": (0.56, 0.23, 355),  # raspberry
+    "clothes": (0.76, 0.15, 295),  # lavender
+    "weather": (0.55, 0.12, 183),  # teal
+}
+# A title turns from white to ink when its tile is lighter than this (WCAG luminance).
+WORDS_BRIGHT = 0.27
+# The two emoji that stand either side of each English title (files in ./emoji),
+# picked to show against their tile.
+WORDS_EMOJI = {
+    "restaurant": ("fork_and_knife_with_plate", "wine_glass"),
+    "store": ("shopping_bags", "department_store"),
+    "airport": ("airplane", "luggage"),
+    "family": ("house_with_garden", "people_hugging"),
+    "hotel": ("hotel", "bellhop_bell"),
+    "birthday": ("birthday_cake", "balloon"),
+    "grocery": ("shopping_cart", "red_apple"),
+    "bank": ("bank", "credit_card"),
+    "train": ("high_speed_train", "ticket"),
+    "body": ("flexed_biceps", "eye"),
+    "health": ("pill", "lotion_bottle"),
+    "car": ("sport_utility_vehicle", "vertical_traffic_light"),
+    "computers": ("mobile_phone", "laptop"),
+    "clothes": ("t_shirt", "dress"),
+    "weather": ("sun", "cloud_with_rain"),
+}
+WORDS_RADIUS = 12
+
 # Card title bar: (height, English size, translations size). Phrases are set
 # far larger than words, so their titles scale up to stay above the body.
-WORDS_TITLE = (0.66 * inch, 21.0, 10.5)
+WORDS_TITLE = (1.08 * inch, 38.0, 14.0)
 PHRASES_TITLE = (0.90 * inch, 30.0, 14.0)
 
 # Type sizes to try, largest first. The first one where nothing spills wins.
-VOCAB_SIZES = [round(10.0 - 0.2 * i, 1) for i in range(18)]  # 10.0 … 6.6
+VOCAB_SIZES = [10.5 - 0.25 * i for i in range(16)]  # 10.5 … 6.75
+# Hangul fills its em where Latin lowercase fills half of it. Set a touch
+# smaller, the Korean column looks the same size as the other five.
+VOCAB_KO_SCALE = 0.95
 PHRASE_SIZES = [30.0 - 0.5 * i for i in range(39)]  # 30.0 … 11.0
 VOCAB_LEADING = 1.15
 PHRASE_LEADING = 1.22
-VOCAB_PAD_X = 2
 PHRASE_PAD_X = 14
 PHRASE_PAD_Y = 5
 
+# Share of a stack each language takes, sized to what its words need on one
+# line. Korean runs about half as wide as the rest; Spanish and French widest.
+VOCAB_SHARE = {"en": 0.156, "es": 0.184, "pt": 0.173, "it": 0.179, "fr": 0.188, "ko": 0.120}
+VOCAB_GUTTER = 6  # clear paper between one column's longest word and the next column
+# A cell a little too wide is set narrower instead of wrapping: unseen down to
+# VOCAB_SQUEEZE, and never past VOCAB_SQUEEZE_FLOOR (the card drops a size first).
+VOCAB_SQUEEZE = 0.92
+VOCAB_SQUEEZE_FLOOR = 0.85
+# Visual middle of a line above its baseline, in ems. Hangul sits higher than
+# lowercase Latin, so it is dropped to share the row's centre line.
+_MIDLINE = {"FT": 0.29, "KRM": 0.34}
+
 # French sets ? ! ; : off with a space. Glue it so the mark never wraps alone.
 _SPACED_PUNCT = re.compile(r" (?=[?!;:])")
+# A line may not be one of these alone: "la / correspondance" reads as a mistake.
+_ORPHANS = frozenset(
+    "el la los las o a os as il lo i gli le les un una um uma une to".split()
+)
+# A first line should end before one of these, not on it: "el cinturón / de seguridad".
+_DANGLERS = _ORPHANS | frozenset(
+    "de di da do du des del dos das al en em in per por para pour con com of an the".split()
+)
 
 
 def _register_fonts() -> None:
@@ -52,12 +125,18 @@ def _register_fonts() -> None:
     pdfmetrics.registerFont(TTFont("NSB", str(paths["NotoSans-Bold.ttf"])))
     pdfmetrics.registerFont(TTFont("KR", str(paths["NotoSansKR-Regular.ttf"])))
     pdfmetrics.registerFont(TTFont("KRB", str(paths["NotoSansKR-Bold.ttf"])))
+    pdfmetrics.registerFont(TTFont("KRM", str(paths["NotoSansKR-Medium.ttf"])))
+    pdfmetrics.registerFont(TTFont("FT", str(paths["Figtree-Medium.ttf"])))
+    pdfmetrics.registerFont(TTFont("FTB", str(paths["Figtree-SemiBold.ttf"])))
+    pdfmetrics.registerFont(TTFont("BG", str(paths["BricolageGrotesque-ExtraBold.ttf"])))
+
+
+def _typo(text: str) -> str:
+    return _SPACED_PUNCT.sub("\u00a0", text.replace("'", "’"))
 
 
 def _esc(text: str) -> str:
-    text = text.replace("'", "’")
-    text = _SPACED_PUNCT.sub(" ", text)
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return _typo(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _tint(hex_color: str, paper_mix: float) -> Color:
@@ -68,6 +147,44 @@ def _tint(hex_color: str, paper_mix: float) -> Color:
         c.green * (1 - m) + PAPER.green * m,
         c.blue * (1 - m) + PAPER.blue * m,
     )
+
+
+def _oklch(lightness: float, chroma: float, hue: float) -> Color:
+    """The sRGB colour at this OKLCH point, giving up chroma until it is printable."""
+    a, b = math.cos(math.radians(hue)), math.sin(math.radians(hue))
+    while True:
+        l, m, s = (
+            (lightness + chroma * (ka * a + kb * b)) ** 3
+            for ka, kb in (
+                (0.3963377774, 0.2158037573),
+                (-0.1055613458, -0.0638541728),
+                (-0.0894841775, -1.2914855480),
+            )
+        )
+        linear = (
+            4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+        )
+        if chroma <= 0 or all(-1e-4 <= v <= 1 + 1e-4 for v in linear):
+            break
+        chroma -= 0.002
+    # Whole 8-bit steps, so the same tone is the same bytes on every machine.
+    return Color(
+        *(
+            round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)) / 255
+            for v in (min(max(v, 0.0), 1.0) for v in linear)
+        )
+    )
+
+
+def _luminance(color: Color) -> float:
+    """WCAG relative luminance: 0 black, 1 white."""
+    r, g, b = (
+        v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+        for v in (color.red, color.green, color.blue)
+    )
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
 def _style(name: str, font: str, size: float, leading: float, color=INK) -> ParagraphStyle:
@@ -123,22 +240,42 @@ def _tracked_width(c: canvas.Canvas, text: str, font: str, size: float, tracking
     return sum(c.stringWidth(ch, font, size) for ch in text) + tracking * max(len(text) - 1, 0)
 
 
-def _draw_header(c: canvas.Canvas) -> float:
-    """POLYGLOT POSTER, then one flag per column in column order: the sheet's only key."""
-    title, size, tracking = "POLYGLOT POSTER", 40, 4.0
-    baseline = PAGE_H - 0.34 * inch - 34
+def _draw_header(
+    c: canvas.Canvas,
+    font: str = "NSB",
+    size: float = 40,
+    tracking: float = 4.0,
+    color: Color = INK,
+    drop: float = 0.34 * inch + 34,
+    gap: float = 0.24 * inch,
+    title: str = "POLYGLOT POSTER",
+) -> float:
+    """The poster's name, then one flag per column in column order: the sheet's only key.
+
+    The baseline sits `drop` below the sheet's top edge; the cards start `gap` under it.
+    """
+    baseline = PAGE_H - drop
     # Flags stand on the baseline and reach the top of the capitals.
-    flag_h = pdfmetrics.getFont("NSB").face.capHeight / 1000 * size
+    flag_h = pdfmetrics.getFont(font).face.capHeight / 1000 * size
     flag_gap = 0.28 * flag_h
-    title_w = _tracked_width(c, title, "NSB", size, tracking)
+    title_w = _tracked_width(c, title, font, size, tracking)
     flags_w = len(LANGS) * 1.5 * flag_h + (len(LANGS) - 1) * flag_gap
     x = (PAGE_W - title_w - 0.9 * flag_h - flags_w) / 2
-    c.setFillColor(INK)
-    _draw_tracked(c, title, x, baseline, "NSB", size, tracking)
+    c.setFillColor(color)
+    _draw_tracked(c, title, x, baseline, font, size, tracking)
     x += title_w + 0.9 * flag_h
     for lang in LANGS:
         x += draw_flag(c, lang, x, baseline, flag_h) + flag_gap
-    return baseline - 0.24 * inch
+    return baseline - gap
+
+
+def _draw_words_header(c: canvas.Canvas) -> float:
+    """The same header at wall size: white display lowercase on the dark sheet."""
+    size = 108
+    cap_h = pdfmetrics.getFont("BG").face.capHeight / 1000 * size
+    return _draw_header(
+        c, "BG", size, 0.5, white, 0.42 * inch + cap_h, 0.40 * inch, "polyglot poster"
+    )
 
 
 def _darken(hex_color: str, amount: float = 0.38) -> Color:
@@ -147,46 +284,70 @@ def _darken(hex_color: str, amount: float = 0.38) -> Color:
     return Color(c.red * f, c.green * f, c.blue * f)
 
 
-def _round_card(c: canvas.Canvas, x, y, w, h, fill, stroke) -> None:
+def _round_card(c: canvas.Canvas, x, y, w, h, fill, stroke=None, radius: float = 7) -> None:
     c.setFillColor(fill)
+    if stroke is None:
+        c.roundRect(x, y, w, h, radius, fill=1, stroke=0)
+        return
     c.setStrokeColor(stroke)
     c.setLineWidth(0.7)
-    c.roundRect(x, y, w, h, 7, fill=1, stroke=1)
+    c.roundRect(x, y, w, h, radius, fill=1, stroke=1)
 
 
-def _subtitle_pieces(titles) -> list[tuple[str, str]]:
+class Bar(NamedTuple):
+    """How a card's title bar is dressed."""
+
+    fill: Color
+    ink: Color  # the English title
+    sub_ink: Color  # the other five languages
+    font: str = "NSB"  # the English title
+    sub_font: str = "NSB"
+    ko_font: str = "KRB"
+    radius: float = 7
+    lower: bool = False  # set every title without capitals
+    emoji: tuple[str, str] | None = None  # one each side of the English title
+
+
+def _bar_title(titles, lang: str, bar: Bar) -> str:
+    text = titles[lang].replace("'", "’")
+    return text.lower() if bar.lower else text
+
+
+def _subtitle_pieces(titles, bar: Bar) -> list[tuple[str, str]]:
     sep = "  ·  "
     pieces = []
     for lang in LANGS:
         if lang == "en":
             continue
         if pieces:
-            pieces.append(("NSB", sep))
-        font = "KRB" if lang == "ko" else "NSB"
-        pieces.append((font, titles[lang].replace("'", "’")))
+            pieces.append((bar.sub_font, sep))
+        font = bar.ko_font if lang == "ko" else bar.sub_font
+        pieces.append((font, _bar_title(titles, lang, bar)))
     return pieces
 
 
-def _draw_title_banner(c, x, y, w, h, cat, title: tuple[float, float, float]) -> None:
-    """Dark accent bar: English title, then the other five languages."""
+def _draw_title_banner(c, x, y, w, h, cat, title: tuple[float, float, float], bar: Bar) -> None:
+    """Accent bar across the card's top: English title, then the other five languages."""
     title_h, en_size, sub_size = title
-    dark = _darken(cat["color"], 0.40)
-    radius = 7
     c.saveState()
     path = c.beginPath()
-    path.roundRect(x, y, w, h, radius)
+    path.roundRect(x, y, w, h, bar.radius)
     c.clipPath(path, stroke=0, fill=0)
-    c.setFillColor(dark)
+    c.setFillColor(bar.fill)
     c.rect(x, y + h - title_h, w, title_h, fill=1, stroke=0)
     c.restoreState()
 
     pad = 14
     max_w = w - 2 * pad
-    en = cat["titles"]["en"].replace("'", "’")
-    while en_size > 12.0 and c.stringWidth(en, "NSB", en_size) > max_w:
+    en = _bar_title(cat["titles"], "en", bar)
+    # Emoji stand as tall as the title's letters, a little clear of them.
+    emoji_size = en_size if bar.emoji else 0.0
+    emoji_gap = 0.42 * emoji_size
+    en_room = max_w - 2 * (emoji_size + emoji_gap)
+    while en_size > 12.0 and c.stringWidth(en, bar.font, en_size) > en_room:
         en_size -= 0.25
 
-    pieces = _subtitle_pieces(cat["titles"])
+    pieces = _subtitle_pieces(cat["titles"], bar)
     while sub_size > 6.0:
         total = sum(c.stringWidth(text, font, sub_size) for font, text in pieces)
         if total <= max_w:
@@ -201,11 +362,17 @@ def _draw_title_banner(c, x, y, w, h, cat, title: tuple[float, float, float]) ->
     en_base = banner_top - top_pad - en_size * 0.82
     sub_base = en_base - gap - sub_size * 0.78
 
-    c.setFillColor(white)
-    c.setFont("NSB", en_size)
+    c.setFillColor(bar.ink)
+    c.setFont(bar.font, en_size)
     c.drawCentredString(x + w / 2, en_base, en)
+    if bar.emoji:
+        # Centred on the middle of the lowercase letters, like emoji typed in the line.
+        reach = c.stringWidth(en, bar.font, en_size) / 2 + emoji_gap
+        emoji_y = en_base + 0.33 * en_size - emoji_size / 2
+        draw_emoji(c, bar.emoji[0], x + w / 2 - reach - emoji_size, emoji_y, emoji_size)
+        draw_emoji(c, bar.emoji[1], x + w / 2 + reach, emoji_y, emoji_size)
 
-    c.setFillColor(TITLE_SUB)
+    c.setFillColor(bar.sub_ink)
     tx = x + (w - total) / 2
     for font, text in pieces:
         c.setFont(font, sub_size)
@@ -213,23 +380,79 @@ def _draw_title_banner(c, x, y, w, h, cat, title: tuple[float, float, float]) ->
         tx += c.stringWidth(text, font, sub_size)
 
 
-def _draw_stack(c, x, y_top, y_bot, w, entries, n_rows, stripe, styles):
-    """One six-language vocab stack. n_rows keeps left/right stacks aligned."""
-    col_w = w / 6
-    body_top = y_top
-    row_h = (body_top - y_bot) / n_rows
-    for r in range(n_rows):
-        row_top = body_top - r * row_h
-        if r % 2 == 1:
-            c.setFillColor(stripe)
-            c.rect(x, row_top - row_h, w, row_h, fill=1, stroke=0)
-        if r >= len(entries):
+def _vocab_face(lang: str, size: float) -> tuple[str, float]:
+    """The font and size a words-sheet cell is set in when the card's type is `size`."""
+    return ("KRM", size * VOCAB_KO_SCALE) if lang == "ko" else ("FT", size)
+
+
+def _breaks(text: str) -> list[tuple[str, str, str]]:
+    """(kind, first line, second line) for each place a cell may break.
+
+    A joint is the natural seam: after a slash or before a bracket.
+    """
+    out = []
+    for i in range(1, len(text) - 1):
+        if text[i] == " ":
+            head, tail = text[:i], text[i + 1 :]
+            kind = "joint" if head.endswith("/") or tail.startswith("(") else "space"
+        elif text[i] == "-" and text[i + 1] != " " and text[i - 1] != " ":
+            head, tail, kind = text[: i + 1], text[i + 1 :], "hyphen"
+        else:
             continue
-        entry = entries[r]
-        for i, lang in enumerate(LANGS):
-            p, ph = _para(entry[lang], styles[lang], col_w - 2 * VOCAB_PAD_X)
-            draw_y = (row_top - row_h) + max(0, (row_h - ph) / 2)
-            p.drawOn(c, x + i * col_w + VOCAB_PAD_X, draw_y)
+        if tail.startswith("/") or head.lower() in _ORPHANS:
+            continue
+        out.append((kind, head, tail))
+    return out
+
+
+@lru_cache(maxsize=None)
+def _fit_cell(text: str, font: str, size: float, width: float) -> tuple[tuple[str, ...], float]:
+    """Lines for one cell and how far they are squeezed (1.0 is not at all).
+
+    One line when it fits or nearly does. Otherwise two, split at a joint if
+    there is one, else at the space that leaves the lines most even without
+    stranding a preposition, else at a hyphen. A lone article is never left
+    on a line of its own.
+    """
+    text = _typo(text)
+    full = pdfmetrics.stringWidth(text, font, size)
+    if full * VOCAB_SQUEEZE <= width:
+        return (text,), min(1.0, width / full)
+    splits = []
+    for kind, head, tail in _breaks(text):
+        widest = max(pdfmetrics.stringWidth(part, font, size) for part in (head, tail))
+        dangles = head.rsplit(" ", 1)[-1].lower() in _DANGLERS
+        splits.append((dangles, widest, kind, head, tail))
+    if not splits:
+        return (text,), width / full
+    for kind in ("joint", "space", "hyphen"):
+        fitting = [s for s in splits if s[2] == kind and s[1] * VOCAB_SQUEEZE <= width]
+        if fitting:
+            _, widest, _, head, tail = min(fitting)
+            break
+    else:
+        # Nothing fits unsqueezed enough: take the split that needs the least.
+        widest, head, tail = min((s[1], s[3], s[4]) for s in splits)
+    return (head, tail), min(1.0, width / widest)
+
+
+def _draw_stack(c, x, entries, f, size):
+    """The words of one six-language stack, each centred on its row."""
+    pitch = size * VOCAB_LEADING
+    c.setFillColor(INK)
+    for r, entry in enumerate(entries):
+        row_mid = f["top"] - (r + 0.5) * f["row_h"]
+        for lang in LANGS:
+            font, em = _vocab_face(lang, size)
+            lines, squeeze = _fit_cell(entry[lang], font, em, f["text_w"][lang])
+            base = row_mid - _MIDLINE[font] * em + (len(lines) - 1) * pitch / 2
+            for line in lines:
+                text = c.beginText(x + f["col_x"][lang], base)
+                text.setFont(font, em)
+                text.setHorizScale(100 * squeeze)
+                text.textOut(line)
+                c.drawText(text)
+                base -= pitch
 
 
 def _vocab_frame(x: float, y: float, w: float, h: float, n_words: int) -> dict:
@@ -238,9 +461,16 @@ def _vocab_frame(x: float, y: float, w: float, h: float, n_words: int) -> dict:
     gap = 0.09 * inch
     inner_x = x + pad
     stack_w = (w - 2 * pad - gap) / 2
-    stack_top = y + h - WORDS_TITLE[0] - 0.04 * inch
-    stack_bot = y + pad * 0.4
+    # The rows tile the body exactly: first under the title bar, last on the card's edge.
+    stack_top = y + h - WORDS_TITLE[0]
+    stack_bot = y
     n_rows = max((n_words + 1) // 2, 1)
+    col_x, text_w, offset = {}, {}, 0.0
+    for lang in LANGS:
+        col_w = stack_w * VOCAB_SHARE[lang]
+        col_x[lang] = offset + VOCAB_GUTTER / 2
+        text_w[lang] = col_w - VOCAB_GUTTER
+        offset += col_w
     return {
         "left_x": inner_x,
         "right_x": inner_x + stack_w + gap,
@@ -250,28 +480,67 @@ def _vocab_frame(x: float, y: float, w: float, h: float, n_words: int) -> dict:
         "bot": stack_bot,
         "n_rows": n_rows,
         "row_h": (stack_top - stack_bot) / n_rows,
-        "text_w": stack_w / 6 - 2 * VOCAB_PAD_X,
+        "col_x": col_x,
+        "text_w": text_w,
     }
 
 
+def _vocab_cell_fits(text: str, lang: str, size: float, f: dict) -> bool:
+    lines, squeeze = _fit_cell(text, *_vocab_face(lang, size), f["text_w"][lang])
+    height = (len(lines) - 1) * size * VOCAB_LEADING + size
+    return squeeze >= VOCAB_SQUEEZE_FLOOR and height <= f["row_h"]
+
+
+def _vocab_size(rows: list[dict[str, str]], f: dict) -> float:
+    """The largest of VOCAB_SIZES at which every cell fits its column and row."""
+    for size in VOCAB_SIZES:
+        if all(_vocab_cell_fits(row[lang], lang, size, f) for row in rows for lang in LANGS):
+            break
+    return size
+
+
+def _words_bar(cat: dict) -> Bar:
+    """A words card's title bar: its tone, lettered white on a deep tile and ink on a bright one."""
+    tone = _oklch(*WORDS_TONE[cat["id"]])
+    ink = INK if _luminance(tone) > WORDS_BRIGHT else white
+    return Bar(
+        tone, ink, ink, "BG", "FTB", "KRM", WORDS_RADIUS, lower=True, emoji=WORDS_EMOJI[cat["id"]]
+    )
+
+
 def _draw_card(c: canvas.Canvas, x: float, y: float, w: float, h: float, cat: dict) -> None:
-    wash = _tint(cat["color"], 0.88)
-    stripe = _tint(cat["color"], 0.78)
-    edge = _tint(cat["color"], 0.52)
+    """A tile: the situation's colour across the top, its hue in pale stripes under the words."""
+    _, chroma, hue = WORDS_TONE[cat["id"]]
+    wash = _oklch(0.985, min(chroma, 0.010), hue)
+    stripe = _oklch(0.945, min(chroma, 0.050), hue)
+    rule = _oklch(0.80, min(chroma, 0.10), hue)
 
-    _round_card(c, x, y, w, h, wash, edge)
-    _draw_title_banner(c, x, y, w, h, cat, WORDS_TITLE)
-
+    _round_card(c, x, y, w, h, wash, radius=WORDS_RADIUS)
     vocab = cat["vocab"]
     f = _vocab_frame(x, y, w, h, len(vocab))
     left, right = vocab[: f["n_rows"]], vocab[f["n_rows"] :]
-    styles = _largest_fit(vocab, f["text_w"], f["row_h"], VOCAB_SIZES, VOCAB_LEADING, "v")
+    size = _vocab_size(vocab, f)
+
+    # Stripes run off the card's edges and stop either side of the centre rule,
+    # so the two stacks stay two.
+    half_w = f["left_x"] + f["stack_w"] - x
+    c.saveState()
+    clip = c.beginPath()
+    clip.roundRect(x, y, w, h, WORDS_RADIUS)
+    c.clipPath(clip, stroke=0, fill=0)
+    c.setFillColor(stripe)
+    for r in range(1, f["n_rows"], 2):
+        row_y = f["top"] - (r + 1) * f["row_h"]
+        c.rect(x, row_y, half_w, f["row_h"], fill=1, stroke=0)
+        c.rect(x + w - half_w, row_y, half_w, f["row_h"], fill=1, stroke=0)
+    c.restoreState()
+    c.setStrokeColor(rule)
+    c.setLineWidth(0.8)
+    c.line(f["rule_x"], f["bot"], f["rule_x"], f["top"])
 
     for stack_x, entries in ((f["left_x"], left), (f["right_x"], right)):
-        _draw_stack(c, stack_x, f["top"], f["bot"], f["stack_w"], entries, f["n_rows"], stripe, styles)
-    c.setStrokeColor(edge)
-    c.setLineWidth(0.5)
-    c.line(f["rule_x"], f["bot"], f["rule_x"], f["top"] - 2)
+        _draw_stack(c, stack_x, entries, f, size)
+    _draw_title_banner(c, x, y, w, h, cat, WORDS_TITLE, _words_bar(cat))
 
 
 def _phrase_frame(x: float, y: float, w: float, h: float) -> dict:
@@ -306,7 +575,8 @@ def _draw_phrase_card(c: canvas.Canvas, x: float, y: float, w: float, h: float, 
     edge = _tint(cat["color"], 0.52)
 
     _round_card(c, x, y, w, h, wash, edge)
-    _draw_title_banner(c, x, y, w, h, cat, PHRASES_TITLE)
+    bar = Bar(_darken(cat["color"], 0.40), white, TITLE_SUB)
+    _draw_title_banner(c, x, y, w, h, cat, PHRASES_TITLE, bar)
 
     f = _phrase_frame(x, y, w, h)
     styles = _phrase_styles(f["col_w"], f["row_h"])
@@ -346,7 +616,9 @@ def _cells(cols: int, rows: int, grid_top: float) -> list[tuple[float, float, fl
     ]
 
 
-def _render(path: Path, draw_fn, sheet: str, cols: int, rows: int) -> Path:
+def _render(
+    path: Path, draw_fn, sheet: str, cols: int, rows: int, paper=PAPER, header=_draw_header
+) -> Path:
     validate()
     _register_fonts()
     path = Path(path)
@@ -356,10 +628,10 @@ def _render(path: Path, draw_fn, sheet: str, cols: int, rows: int) -> Path:
     c = canvas.Canvas(str(path), pagesize=(PAGE_W, PAGE_H), invariant=1)
     c.setTitle(f"Polyglot Poster — {sheet} — EN / ES / PT / IT / FR / KO")
     c.setAuthor("polyglot-poster")
-    c.setFillColor(PAPER)
+    c.setFillColor(paper)
     c.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
 
-    grid_top = _draw_header(c)
+    grid_top = header(c)
     for (x, y, w, h), cat in zip(_cells(cols, rows, grid_top), CATEGORIES):
         draw_fn(c, x, y, w, h, cat)
     c.save()
@@ -367,7 +639,9 @@ def _render(path: Path, draw_fn, sheet: str, cols: int, rows: int) -> Path:
 
 
 def render(path: Path) -> Path:
-    return _render(path, _draw_card, "words", cols=5, rows=3)
+    return _render(
+        path, _draw_card, "words", cols=5, rows=3, paper=NIGHT, header=_draw_words_header
+    )
 
 
 def render_phrases(path: Path) -> Path:

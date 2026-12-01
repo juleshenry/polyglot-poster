@@ -23,6 +23,11 @@ def test_three_phrases_and_six_languages():
                 assert row[lang] and row[lang] == row[lang].strip(), (cat["id"], row)
 
 
+def test_every_card_holds_the_same_number_of_words():
+    # One row grid for the whole sheet: the stripes line up from card to card.
+    assert {len(cat["vocab"]) for cat in CATEGORIES} == {64}
+
+
 def test_no_alternative_listed_twice():
     # "la caja / la caja" says nothing the first half didn't.
     for cat in CATEGORIES:

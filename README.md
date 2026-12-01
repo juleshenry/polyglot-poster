@@ -1,14 +1,22 @@
 # Polyglot Poster
 
-Fifteen everyday situations on a wall sheet. Six equal columns:
+Fifteen everyday situations on a wall sheet. Six columns:
 
 ```
 English  ·  Spanish  ·  Portuguese  ·  Italian  ·  French  ·  Korean
 ```
 
-Each card is washed in its own light color. Titles are translated across
-all six languages.
+Titles are translated across all six languages.
 Six flags beside the title give the column order.
+
+The vocabulary sheet is a checkerboard of colour on a near-black sheet: a
+deep tile with a white title, then a bright tile with an ink title, each
+with its own hue and that hue again in pale stripes under the words. No card
+shares a colour with a card near it. Titles are lowercase, with an emoji
+either side that says what the card is about. Titles are set in Bricolage
+Grotesque, the words in Figtree and Noto Sans KR.
+
+The phrases sheet is tinted cards on paper, in Noto Sans.
 
 Two sheets, each 72 × 42 in:
 
@@ -36,7 +44,9 @@ pip install -e .
 brew install tesseract          # macOS; optional, for OCR
 ```
 
-Noto Sans (Latin + Korean) downloads into `fonts/` on the first poster build.
+The fonts (Noto Sans, Noto Sans KR, Figtree, Bricolage Grotesque; all OFL)
+download into `fonts/` on the first poster build. The title emoji are vector
+drawings in `emoji/`, checked in.
 
 The same lexicon always writes the same bytes, so the PDFs in `output/`
 only show up in `git status` when the poster itself changed.
@@ -57,18 +67,26 @@ pip install -e ".[dev]"
 pytest
 ```
 
-They check the lexicon (six languages everywhere, nothing listed twice) and
-the layout (every character has a glyph, nothing spills out of its row).
+They check the lexicon (six languages everywhere, nothing listed twice), the
+layout (every character has a glyph, nothing spills out of its row) and the
+colours (titles alternate white and ink like a checkerboard and read on their
+tile; no card is coloured like a card near it).
 
 Portuguese is Brazilian. Spanish is Latin American; where the region
 itself disagrees (*ejotes*, *cajuela*, *cobija*) it takes the Mexican word.
 Korean is polite informal (해요체). Service phrases use the formal “you”;
 family and birthday use the familiar.
 
-No headword appears twice: each of the 958 rows is a different word. Where
+Every card holds 64 words, so one row grid runs across the sheet. Inside a
+card the words run by theme: things first, then describing words, verbs and
+phrases.
+
+No headword appears twice: each of the 960 rows is a different word. Where
 one French word has two meanings (*la glace*, *voler*, *la serviette*) each
 meaning gets its own row.
 
 ## License
 
-MIT.
+MIT. The emoji in `emoji/` are Microsoft's
+[Fluent Emoji](https://github.com/microsoft/fluentui-emoji), also MIT
+(`emoji/LICENSE`).

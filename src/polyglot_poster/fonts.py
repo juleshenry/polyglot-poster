@@ -1,4 +1,4 @@
-"""Download OFL Noto Sans (Latin + Korean) into ./fonts on first run."""
+"""Download the poster's OFL fonts into ./fonts on first run."""
 
 from __future__ import annotations
 
@@ -14,6 +14,11 @@ FILES = {
     "NotoSans-Bold.ttf": "https://fonts.gstatic.com/s/notosans/v42/o-0mIpQlx3QUlC5A4PNB6Ryti20_6n1iPHjcz6L1SoM-jCpoiyAaBN9d.ttf",
     "NotoSansKR-Regular.ttf": "https://fonts.gstatic.com/s/notosanskr/v39/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzzuoyeLQ.ttf",
     "NotoSansKR-Bold.ttf": "https://fonts.gstatic.com/s/notosanskr/v39/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzzg01eLQ.ttf",
+    # The words sheet: Bricolage Grotesque (display cut) for titles, Figtree for the rows.
+    "NotoSansKR-Medium.ttf": "https://fonts.gstatic.com/s/notosanskr/v39/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzztgyeLQ.ttf",
+    "Figtree-Medium.ttf": "https://fonts.gstatic.com/s/figtree/v9/_Xmz-HUzqDCFdgfMsYiV_F7wfS-Bs_dNQF5e.ttf",
+    "Figtree-SemiBold.ttf": "https://fonts.gstatic.com/s/figtree/v9/_Xmz-HUzqDCFdgfMsYiV_F7wfS-Bs_ehR15e.ttf",
+    "BricolageGrotesque-ExtraBold.ttf": "https://fonts.gstatic.com/s/bricolagegrotesque/v9/3y9U6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpZJMnuECpwUxJBOm_OJWiaaD30YfKfjZZoLvZvlyM0.ttf",
 }
 
 
